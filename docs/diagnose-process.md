@@ -31,7 +31,7 @@
 > 排查分两段：11-30 的第一轮从 TLP 查起、撞见两个 RAPL 域不一致，靠手动写 MMIO 确认了
 > 「写 MMIO 能恢复」；12-23 用户带着后台监控 `power-monitor` 做了一整套复测（拔电/插电、
 > 负载、睡眠、重启、切档位），把行为从「有概率」拆成了确定规律。本文按时间顺序记录，
-> 第七阶段是复测结论，它会修正前面几个阶段里的临时假设。
+> 第七阶段是复测结论，第八阶段补充 2026-12-24 的 Linux DTT 策略链与 Windows 对照。
 
 ---
 
@@ -52,7 +52,8 @@ low-power balanced performance
 ```
 
 电源相关服务只有 `tlp.service`（oneshot）、`tlp-pd.service`、`upower.service`，装了
-`tlp 1.11.0`、`tlp-pd`、`tlp-rdw`，没有 power-profiles-daemon、tuned、thermald。
+`tlp 1.11.0`、`tlp-pd`、`tlp-rdw`，当时没有 power-profiles-daemon、tuned、thermald
+（thermald 为第八阶段的临时测试另行安装）。
 
 内核模块里与本题相关的有 `intel_rapl_msr`、`rapl`、`processor_thermal_*`、
 `ideapad_laptop`、`intel_pmc_core`。
@@ -423,6 +424,69 @@ POWERGUARD_ROOT=$FAKE python3 powerguard.py --check   # behind=False，退出码
 
 ---
 
+## 第八阶段：Linux 侧 DTT 策略链与 Windows 对照（2026-12-24）
+
+### 25. BIOS 更新尝试与 Windows 对照
+
+- Windows 的 Lenovo Vantage 提示有 BIOS 更新并执行；回到 Linux 后 DMI 仍为
+  `R5CN53WW`、EC `1.53`，说明这次更新没有真正刷入。联想官网当前列出的最新版本是
+  `R5CN55WW`；因此本轮没有“新 BIOS”变量可测。
+- Windows 对照环境：Windows 专业工作站版 26H2（Build 26300.10075），同一 BIOS
+  `R5CN53WW`；AC 用“最佳性能”，基础方案“平衡”。拔电约 20 秒再插回，前后各做一次
+  16 线程满载：持续 package 功耗 58.7 / 58.9 W、全核平均 3.72 / 3.73 GHz；未见
+  Kernel-Processor-Power 限频事件和 Kernel-Power 41 异常断电。
+- Windows 没有 `/sys/class/powercap`，读的是 package 功耗而不是 MMIO RAPL 限值；
+  这里是行为对照，不是寄存器对照。但它给出了一个关键对照：同一 BIOS 下 Windows 没有
+  复现 Linux 的严重降频。
+- Windows 上的 DTT 相关服务 `dptftcs`、`ipfsvc` 在运行；Linux 默认没有对应策略代理。
+
+### 26. ACPI / DTT 事件链
+
+用 root 的 `acpidump` / `iasl` 将 DSDT、SSDT1–30 导出并反编译到
+`.mon-test/acpi-20261223/`（该目录被 `.gitignore` 忽略）：
+
+- DSDT 的 AC 查询 `_Q37` 调用 `^^^^IETM.ODVP()`，随后执行 `Notify (IETM, 0x88)`；
+  DTT 设备 `_SB.IETM`（HID `INTC1042`）会收到事件。
+- Linux `int3400` 驱动把 `0x88` 当作 `ODVP changed`，读取 `odvpN` 并发 thermal uevent；
+  没有写 RAPL 的路径。`processor_thermal_rapl` 也只注册 MMIO RAPL 接口，
+  没有 AC / `power_supply` notifier。
+- `INTC1042:00/data_vault` 存在（4334 B，解压后 171633 B）；安装 thermald 前
+  `uuids/current_uuid=INVALID`、`thermal_zone0` 为 disabled。
+  也就是说，ACPI 通知能到 Linux，但默认没有执行 DTT 策略的用户态进程。
+
+### 27. thermald 2.5.13 实验
+
+临时安装 `extra/thermald 2:2.5.13-1`，停掉 `powerguard` 后测试：
+
+- 启动后 `thermal_zone0` 变为 enabled；MSR PL1 从 85 W 变成 70 W，MMIO PL1 变成 65 W。
+- 拔插时间线：
+  - 23:59:22 拔电；
+  - 23:59:24 DTT 把 MMIO 调到 12–13 W / PL2 70 W；
+  - 23:59:48 thermald 在电池下把 MMIO PL1 抬到 70 W；
+  - 00:00:48 插电，MMIO 为 26 W / 70 W；
+  - 约 00:01:04 thermald 把 PL1 改回 65 W，PL2 仍为 70 W。
+- 临时启用 debug 日志（测后已删除 drop-in）后，启动日志显示：
+  - DTT `data_vault` 中 `TCPU.D0` 的 PPCC：PL1 max 70 W / min 65 W；PL2 max 115 W / min 12 W；
+  - 24 个 adaptive condition set 全部未匹配，`Falling back to use configuration with the highest power`，
+    `fallback id:6`；
+  - `Unsupported condition 76 (UNKNOWN)` 出现 3 次；多个条件集要求 `Oem22 == 3`，
+    当时 `ODVP22` 是 4。
+- 结论：thermald 能覆盖一部分故障，但走的是最高功耗回退策略，会覆盖电池动态限值、
+  恢复延迟十几秒、不恢复 PL2；因此不作为正式修法。测试后停止 thermald、删除临时 debug 配置，
+  恢复 `powerguard`；当前 MSR/MMIO 均为 85/115 W，`powerguard` active，thermald inactive。
+
+### 28. 这一阶段对结论的修正
+
+- 默认 Linux 路径下的触发机制仍然成立：AC 插入后 MMIO 冻结在电池动态值（12–26 W）。
+- 但“AC 策略是 85/115 W、只有固件能改”的表述不准确：DTT data_vault 给出的 adaptive
+  策略 PL1 是 65–70 W，85/115 W 是 ACPI/powercap capability 上限。Linux 的 ACPI
+  通知链是通的，缺的是收到通知后应用 DTT 策略的用户态/OS 环节；thermald 的回退不能代替
+  OEM 策略。
+- 新的核心问题变成：Windows DTT 服务如何设置 `ODVP` / 策略条件，Linux 是否有等价接口；
+  `powerguard` 写 85 W 是否高于 OEM 的 DTT 目标，也需要同负载对比后确认。
+
+---
+
 ## 踩坑记录
 
 | 坑 | 现象 | 解决 |
@@ -439,7 +503,10 @@ POWERGUARD_ROOT=$FAKE python3 powerguard.py --check   # behind=False，退出码
 | `constraint_0_max_power_uw`=45 W 却没有限制 85 W 的写入 | 两个域都有这个矛盾 | 记录为遗留问题，不影响修复 |
 | 监控默认目录写 `/var/log` | 普通用户无权限 | 默认按 EUID：root→`/var/log/power-monitor`，用户→`~/.local/state/power-monitor`（XDG），`--outdir`/`POWER_MONITOR_DIR` 可覆盖 |
 | 重跑 install 脚本不加载新代码 | 服务已在运行时 `enable --now` 的 start 是空操作 | 脚本改为 `enable` + `restart` |
-| 误以为写 `85 W` 后一直是 85 | 故障态下 MMIO 可能随时被 AC 事件重置 | 以复测为准：AC 下冻结，重启/手写才能回 85 |
+| 误以为写 `85 W` 后一直是 85 | 故障态下 MMIO 可能随时被 AC 事件重置 | 无策略代理时以复测为准：AC 下冻结，重启/手写才能回 85 |
+| 把 BIOS 提示更新当作已刷入 | Vantage 更新后 DMI 仍为 `R5CN53WW` / EC `1.53` | 用 DMI / `msinfo32` 核对版本后再测试 |
+| 把 thermald 当作现成的 DTT 策略代理 | 它会写 MMIO，但条件集全部失配、走最高功耗回退，电池限值也被覆盖 | 本机不采用；转为查 Windows DTT 如何设置 ODVP/条件 |
+| 把 85/115 W 当成 DTT 的 AC 目标 | DTT data_vault 的策略 PL1 是 65–70 W；85/115 W 是 ACPI/powercap 上限 | 作为待核对问题，不要直接认定为 OEM 目标 |
 
 ---
 
@@ -474,14 +541,15 @@ POWERGUARD_ROOT=$FAKE python3 powerguard.py --check   # behind=False，退出码
 
 | 项目 | 结论 |
 |------|------|
-| 真正的瓶颈 | MMIO RAPL（`intel-rapl-mmio:0`）的 package 功耗上限；AC 下被固件冻结在电池动态值（12–26 W） |
-| 为什么两个域不一致 | 两套独立寄存器：`intel-rapl:0` 是 MSR（BIOS/OS 政策值 85 W），`intel-rapl-mmio:0` 是 DTT 设备的 MMIO（固件管理、实际生效） |
-| 电池 / AC 行为 | 电池：动态 12–26 W，随负载起落；AC：冻结，不随负载、档位、EPP 变化 |
+| 真正的瓶颈 | MMIO RAPL（`intel-rapl-mmio:0`）的 package 功耗上限；Linux 默认没有 DTT 策略代理时，AC 下被固件冻结在电池动态值（12–26 W） |
+| 为什么两个域不一致 | 两套独立寄存器：`intel-rapl:0` 是 MSR（BIOS/powercap 上限 85/115 W），`intel-rapl-mmio:0` 是 DTT 设备的 MMIO（固件管理、实际生效） |
+| 电池 / AC 行为 | 电池：动态 12–26 W，随负载起落；AC（无 DTT 策略代理时）：冻结，不随负载、档位、EPP 变化 |
+| Windows 对照 | 同一 BIOS `R5CN53WW` 下 Windows AC 负载正常（持续约 59 W、3.7 GHz）；Linux 复现；指向 OS 侧 DTT 策略链差异 |
 | 为什么概率性 | 插电瞬间 MMIO 停在哪个值；拔电后 4–6 秒已掉到 12–15 W，快速拔插可能来不及掉 |
 | 为什么和睡眠有关 | 睡眠让机器在电池态待久、MMIO 落到 12–13 W；睡眠本身不改变 MMIO |
-| 为什么常规手段无效 | 平台档位、TLP、EPP 都不写 RAPL；写 MSR 域也不影响 MMIO；只有写 MMIO 或重启（BIOS 初始化）有效 |
+| 为什么常规手段无效 | 平台档位、TLP、EPP 都不写 RAPL；写 MSR 域也不影响 MMIO；thermald 2.5.13 不能匹配本机 DTT 条件，走回退；写 MMIO 或重启（BIOS 初始化）有效 |
 | 双域分叉的直接证据 | AC 段内 MMIO 恒定、电池段内随负载变化；AC 下 balanced↔performance 切换 MMIO 不变（恒 26 W） |
 | 修复接口 | 写 `/sys/class/powercap/intel-rapl-mmio:0/constraint_{0,1}_power_limit_uw` |
 | 修复效果 | 全核 0.9–1.85 GHz → 2.9–3.4 GHz（最高 4.5 GHz），立即且保持 |
-| 修复持续性 | 现在由 `powerguard` 在插电/resume 时自动写回；EC 侧彻底修复需要固件/内核更新 |
-| 未解 | 固件为什么在 AC 下不再动态调节、为什么 AC 政策只在开机写一次；`max_power_uw`=45 W 的来源；是否应报 Lenovo/内核 |
+| 修复持续性 | 现在由 `powerguard` 在插电/resume 时自动写回；Linux 侧根因、Windows DTT 的具体动作和最终修复仍待确认 |
+| 未解 | Windows DTT 服务如何设置 ODVP/策略条件；thermald condition 76 与 Oem22；85/115 W 与 65–70 W 的目标差异；`max_power_uw` 45 W 的来源；R5CN55WW 未实测 |

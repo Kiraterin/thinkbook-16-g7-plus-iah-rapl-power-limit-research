@@ -8,16 +8,21 @@ LENOVO ThinkBook 16 G7+ IAH（21TL，Core Ultra 9 285H，BIOS `R5CN53WW`，EC `1
 在 Arch Linux 下：插电使用中拔掉电源、用一段时间（期间常睡眠）再插回，
 整机性能会明显下降——鼠标、窗口、打字都有延迟感，Wallpaper Engine 壁纸动画卡顿最明显。
 
-**根因（经 2026-12-23 复测修正）**：不是「插电后没恢复」，而是
-**在 AC 供电时固件根本不更新 MMIO RAPL 的功耗上限，把它冻结在了电池动态调节的最后一个值上**
-（约 12–26 W）。这个值来自拔电后的动态调节，所以插电后的性能取决于「拔电后 MMIO 掉到了多少」：
+**当前模型（2026-12-24 补充 Windows 对照）**：Linux 默认没有 DTT 策略代理时，AC 供电下固件不更新
+MMIO RAPL 上限，把它冻结在电池动态调节的最后一个值（约 12–26 W）。这个值来自拔电后的动态调节，
+所以插电后的性能取决于「拔电后 MMIO 掉到了多少」：
 
-- 空闲拔电后几秒，它从 85 W（空载）掉到 12–13 W；插电就锁在 12–13 W → 全核只有约 0.9 GHz；
+- 空闲拔电后几秒，它从 85 W 掉到 12–13 W；插电就锁在 12–13 W → 全核只有约 0.9 GHz；
 - 带负载拔电时它会在 12–26 W 之间动态浮动；插电就锁在 19–26 W → 全核约 1.7–1.85 GHz；
-- 只有在开机（BIOS 上电初始化）或手动写 MMIO 寄存器时，它才会回到 AC 档的 85 W/115 W。
+- 没有用户态策略代理时，只有开机（BIOS 上电初始化）或手动写 MMIO 寄存器，才会回到 85 W/115 W。
 
-操作系统侧一切信号（platform_profile、TLP、EPP、MSR 域的 85 W/115 W）始终正常，
-所以常规的电源管理手段全都改不到它。
+同一台机器、同一 BIOS `R5CN53WW` 在 Windows 下没有复现：拔电约 20 秒再插回，持续功耗约
+58.7 W、全核约 3.72 GHz；Windows 侧有 `dptftcs`、`ipfsvc` 等 DTT 服务在运行。Linux 侧默认没有
+对应的 DTT 策略代理。当前判断：**不能把故障只归因于硬件固定限频，Linux 的 DTT/ACPI 策略链
+没有完整应用 AC 策略**，具体缺哪一步仍在确认。
+
+在未启用 DTT 策略代理时，`platform_profile`、TLP、EPP 和 MSR 域的 85/115 W 在 Linux 侧始终正常；
+它们都不写这个 MMIO 值。
 
 ---
 
@@ -30,8 +35,8 @@ Linux 的 `powercap` 子系统把 package 功耗上限暴露成 sysfs。这台�
 
 | 域 | 内核驱动 | 寄存器接口 | 谁在写 |
 |---|---|---|---|
-| `/sys/class/powercap/intel-rapl:0` | `intel_rapl_msr`（`intel-rapl` control type） | MSR：`MSR_PKG_POWER_LIMIT`(0x610)、`MSR_VR_CURRENT_CONFIG`(0x601) 等，CPU 指令访问 | BIOS 开机初始化，Linux 用户态可写；本机上 Linux/TLP 从不写它 |
-| `/sys/class/powercap/intel-rapl-mmio:0` | `processor_thermal_rapl`（DTT 驱动栈，`intel-rapl-mmio` control type） | MMIO：处理器热管理 PCI 设备的 MMIO 窗口（如 `mmio_base + 0x59a0`） | **平台固件（EC / Intel DTT）**，Linux 用户态也可写 |
+| `/sys/class/powercap/intel-rapl:0` | `intel_rapl_msr`（`intel-rapl` control type） | MSR：`MSR_PKG_POWER_LIMIT`(0x610)、`MSR_VR_CURRENT_CONFIG`(0x601) 等，CPU 指令访问 | BIOS 开机初始化；Linux 用户态可写（TLP 默认不写） |
+| `/sys/class/powercap/intel-rapl-mmio:0` | `processor_thermal_rapl`（DTT 驱动栈，`intel-rapl-mmio` control type） | MMIO：处理器热管理 PCI 设备的 MMIO 窗口（如 `mmio_base + 0x59a0`） | **平台固件（EC / Intel DTT）**；Linux 用户态可写（`powerguard`、策略代理） |
 | `/sys/class/powercap/intel-rapl:1` | `intel_rapl_msr` | MSR | 平台级 `psys` 域（整机功耗） |
 
 本机证据：
@@ -54,19 +59,20 @@ MSR 域是操作系统经典的 RAPL 控制面。两个驱动各自 `powercap_re
 
 ### 为什么两个域会不一致
 
-1. **两套寄存器，两个写入者。** BIOS 开机把 MSR 和 MMIO 都初始化为 AC 档 85 W/115 W。
-   之后操作系统（Linux/TLP）不碰 RAPL 上限，MSR 一直停在 85 W/115 W；
+1. **两套寄存器，两个写入者。** BIOS 开机把 MSR 和 MMIO 都初始化为 85 W/115 W。
+   在没有 DTT 策略代理时，操作系统（Linux/TLP）不碰 RAPL 上限，MSR 停在 85 W/115 W；
    MMIO 那套由平台固件（EC/DTT）按**电源状态、档位、温度、负载**动态管理。
+   DTT 策略代理的对照实验见本节「AC 策略链」。
 2. **固件确实在改 MMIO。** 电池下实测 MMIO PL1 在 12–26 W 之间随负载变化
    （满载平均约 23 W、空闲平均约 13 W）；公开报告里同代 Arrow Lake-H 机器也有
    「温度到 ~80 °C 时固件把 MMIO 上限压回去」「EC 会把用户手写的 MMIO 上限改回低值」的记录（见文末参考）。
-   没有人从 Linux 写过那个值，所以只能是固件写的。
+   在没有运行策略代理的采样期间，没有人从 Linux 写过那个值，所以只能是固件写的。
 3. **硬件实际执行的是更严的那份，也就是 MMIO。** 故障时 MSR 写的是 85 W、MMIO 是 12–26 W，
    实际整机就卡在 MMIO 那个档；把 MMIO 写成 85 W 立刻回到 2.9–3.4 GHz。
    写 MSR 域、改平台档位都动不了它。（硬件是取两者的 min 还是 MMIO 直接生效，
    未在文档中找到定论，但对我们的场景结论一样：MMIO 更低时起决定作用。）
 
-### 复测后的精化模型：AC 锁定，电池动态
+### 复测后的精化模型：AC 锁定，电池动态（未启用 DTT 策略代理时）
 
 2026-12-23 19:21–21:13 用 `power-monitor` 连续采样（2 秒一条，共 2274 条），
 做了拔电/插电、负载、睡眠、重启、切换平台档位等各类测试。结论：
@@ -84,7 +90,7 @@ MSR 域是操作系统经典的 RAPL 控制面。两个驱动各自 `powercap_re
 - **电池段内 MMIO 随负载变**：满载样本平均 23.3 W（n=307），空闲样本平均 13.4 W（n=511）。
 - **档位无关**：AC 下 21:08:19 手动切到 balanced、21:08:29 切回 performance，MMIO 始终 26 W；
   EPP 从 `balance_performance` 变到 `balance_power` 等也不影响 MMIO。
-- **MSR 域全程不变**：PL1=85 W、PL2=115 W，2274 条样本里没有变过；TLP 也不写 RAPL。
+- **未运行策略代理时 MSR 域全程不变**：PL1=85 W、PL2=115 W，2274 条样本里没有变过；TLP 也不写 RAPL。
 - **重启恢复**：20:24:18、20:48:10 两次重启后 MMIO 都回到 85 W/115 W；
   之后一拔电再插回又会锁在低位。
 - **手动写 MMIO 有效且保持**：19:03 手写 85 W 后直到 19:38 拔电一直保持，没有被 EC 改回去。
@@ -102,10 +108,50 @@ MSR 域是操作系统经典的 RAPL 控制面。两个驱动各自 `powercap_re
    - 唤醒后插电：21:01:58 睡（电池 12 W）→ 21:03:27 醒 → 21:03:34 插电，MMIO 锁在 12 W；
    - 唤醒后拔电 >5 秒再插回：20:31:30 拔电，20:32:43 插回，MMIO 锁在 26 W。
 
-**为什么 AC 下会冻结**：只能确认现象——固件的动态调节只在电池上运行，
-AC 的政策值（85/115 W）只在 BIOS 上电时写入一次，之后 AC 插入时没有重新应用，
-平台档位（performance）也没有把 MMIO 重新写一遍。这部分属于 Intel DTT / Lenovo EC 闭源固件内部，
-从 OS 侧无法看到状态机。
+**为什么 AC 下会冻结**：Linux 默认路径里，AC 事件会到达 DTT，但内核只把 ODVP / thermal 事件暴露给
+用户态，不写 RAPL；固件的动态调节也只在电池上运行，插电时没有重新应用 AC 策略。
+2026-12-24 对照 Windows 与 thermald 后，目前的判断是 **Linux 缺少完整的 DTT 策略应用链**；
+固件内部状态机和 Windows DTT 服务的确切分工仍未完全确认。
+
+### AC 策略链：Linux 与 Windows 的差异（2026-12-24）
+
+**ACPI 与内核**
+
+- DSDT 的 AC 查询 `_Q37` 调用 `^^^^IETM.ODVP()`，再执行 `Notify (IETM, 0x88)`；
+  DTT 的 `INTC1042:00`（`_SB.IETM`）会收到事件。
+- Linux 的 `int3400` 驱动把 `0x88` 当作 `ODVP changed`：读取 `odvpN`、发 thermal uevent，
+  **不写 RAPL**。`processor_thermal_rapl` 只注册 MMIO RAPL 接口，也没有 AC / power_supply notifier。
+- DTT ACPI 还暴露 `data_vault`（4334 B，解压后 171633 B）与 `uuids/`；在启动 thermald 前，
+  `uuids/available_uuids=UNKNOWN`、`uuids/current_uuid=INVALID`、`INT3400 Thermal` 为 disabled。
+
+**Windows 对照（同一 BIOS R5CN53WW）**
+
+- 用户在 Windows 上拔电约 20 秒再插回，两次 16 线程满载：AC 持续约 58.7/58.9 W、
+  全核约 3.72/3.73 GHz；DTT 相关服务 `dptftcs`、`ipfsvc` 运行中。
+- Windows 没有 `/sys/class/powercap`，因此没有直接读到 MMIO 限值；这是性能对照，不是寄存器对照。
+- 结合「同一固件、同一 BIOS、Windows 正常而 Linux 复现」，差异更可能在 OS 侧 DTT/电源策略链。
+  但具体是 DTT 服务写了策略、改变了 ODVP/条件变量，还是 Linux 少了某个 ACPI/DTT 初始化步骤，
+  仍未确认。
+
+**thermald 2.5.13 试验（临时安装，已停止并恢复 powerguard）**
+
+- thermald 启动后启用 `INT3400 Thermal`，把 MSR PL1 从 85 W 改成 70 W、MMIO PL1 改成 65 W。
+- 拔插测试：23:59:22 拔电 → MMIO 12 W / PL2 70 W；23:59:48（仍在电池）thermald 把 MMIO PL1
+  抬到 70 W；00:00:48 插电 → 26 W / 70 W；约 00:01:04 thermald 把 PL1 改回 65 W，但 PL2 仍为 70 W。
+- debug 日志：DTT adaptive 数据中 `TCPU.D0` 的 PL1 范围为 65–70 W、PL2 为 12–115 W。
+  24 个条件集没有任何一个匹配，引擎回退到「highest power」配置（fallback id 6）；日志报告
+  `Unsupported condition 76 (UNKNOWN)`，且多个条件集要求 `Oem22 == 3`，当前 `ODVP22` 是 4。
+- 因此 thermald 虽能覆盖一部分故障，但走的是回退策略：会在电池下覆盖 DTT 的动态限值，
+  恢复有十几秒延迟，也不恢复 MMIO PL2。它不能作为本机的正式修法。
+
+**85/115 W 的含义**
+
+- `powercap` / ACPI `power_limits` 报告上限 85/115 W，这是 capability 上限；
+  DTT adaptive 数据里策略范围是 65–70 W（PL1）和 12–115 W（PL2）。
+  Windows 持续约 59 W 也更接近 65 W 而非 85 W。
+- 因此「AC 策略值是 85/115 W」应改写为「BIOS/ACPI 允许上限是 85/115 W；DTT 策略当前选择的
+  PL1 目标可能更低」。`powerguard` 目前写 85/115 W 能让机器恢复性能，但长期是否应完全对齐
+  OEM 的 DTT 目标，需要进一步和 Windows 行为对照。
 
 ### 频率对照（AC 锁定各档 vs 正常）
 
@@ -125,14 +171,17 @@ AC 的政策值（85/115 W）只在 BIOS 上电时写入一次，之后 AC 插�
 
 ```text
 BIOS 上电
-  └─ 初始化 MSR RAPL（intel-rapl:0）= 85 W / 115 W（政策值，之后基本不变）
-  └─ 初始化 MMIO RAPL（intel-rapl-mmio:0）= 85 W / 115 W（正常 AC 档）
+  └─ 初始化 MSR RAPL（intel-rapl:0）= 85 W / 115 W（ACPI/powercap 上限；未启用策略代理时保持）
+  └─ 初始化 MMIO RAPL（intel-rapl-mmio:0）= 85 W / 115 W
 
 电池供电
   └─ EC / Intel DTT 动态调节 MMIO PL1：12–26 W（随负载），PL2 = 70 W
 
 插上 AC（关键）
-  └─ 固件把 MMIO 冻结在插电那一刻的值（12–26 W），不再随负载/档位变化
+  ├─ EC 查询 _Q37 → IETM.ODVP() → Notify(IETM, 0x88)
+  │    └─ Linux int3400：读取 ODVP、发 thermal uevent；不写 RAPL
+  └─ 没有 DTT 用户态策略代理时，MMIO 冻结在插电那一刻的值（12–26 W），
+     不再随负载/档位变化；thermald 走回退策略，见「AC 策略链」
        └─ 全核频率 ~0.9–1.85 GHz → 整机卡顿
 
 TLP auto（udev 的 power_supply 事件）
@@ -141,7 +190,7 @@ TLP auto（udev 的 power_supply 事件）
             （只改档位选择，不写 RAPL；AC 下切换也不影响 MMIO）
 ```
 
-### 为什么所有常规手段都无效
+### 常规手段与候选代理
 
 | 手段 | 结果 | 原因 |
 |---|---|---|
@@ -151,10 +200,11 @@ TLP auto（udev 的 power_supply 事件）
 | 写 MMIO RAPL 域 `intel-rapl-mmio:0` | **立即生效并保持** | 直接改 DTT 设备里的硬件寄存器 |
 | 重启 | 临时恢复 85/115 W | BIOS 上电重新初始化；下次拔插又会锁回低位 |
 | 快速拔插 | 可能没触发 | 来不及掉到低位，不可靠 |
+| 运行 `thermald --adaptive`（2.5.13） | 会写 MMIO，但按“最高功耗”回退；电池限值被覆盖、恢复延迟、PL2 未恢复 | 本机 DTT 策略条件无法匹配：`condition 76` 不支持、`Oem22` 不一致；见「AC 策略链」 |
 
 ---
 
-## 关键证据（复测时间线，2026-12-23）
+## 关键证据（基线复测，2026-12-23）
 
 | 时间 | 事件 | MMIO PL1 |
 |---|---|---|
@@ -213,6 +263,10 @@ journalctl -t powerguard -f
 - 卸载：`sudo bash powerguard/uninstall.sh`。
 
 因为复测表明「每次 AC 插入都会锁在低位」，所以这个触发条件正好覆盖了所有故障路径。
+
+注意：`powerguard` 写入的是 MSR 域当前值（本机为 85/115 W）。2026-12-24 的 DTT 数据表明
+adaptive 策略的 PL1 范围是 65–70 W，85/115 W 更可能是 ACPI/powercap 上限；
+当前保留已验证可用的 `powerguard` 行为，但「恢复目标是否应跟随 DTT 策略」仍待核对。
 
 ### 验证
 
@@ -323,18 +377,30 @@ power-monitor report --hours 24      # 汇总（各子命令用同一套默认�
   [Debian bug #1022543](https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1022543)（ThinkPad T490）
 - 两种 RAPL 接口的说明：
   [CodeCarbon RAPL 文档](https://github.com/mlco2/codecarbon/blob/138742f502123364594338021a36976b18ab8c3a/docs/explanation/rapl.md)
+- Linux DPTF/RAPL 用户态接口：
+  [Intel DPTF Sysfs Interface](https://docs.kernel.org/driver-api/thermal/intel_dptf.html)
+- DTT 自适应策略实现：
+  [intel/thermal_daemon](https://github.com/intel/thermal_daemon)
+- 本机 BIOS 下载页（当前列出 R5CN55WW）：
+  [Lenovo ThinkBook 16 G7+ IAH BIOS](https://think.lenovo.com.cn/support/driver/driverdetail.aspx?DEditid=157595&driverID=undefined&treeid=undefined)
 
 ---
 
 ## 遗留问题
 
-1. 复测已确认触发条件（AC 插入时把 MMIO 冻结在电池动态值）和恢复条件（重启 → BIOS 85 W，或手写 MMIO）。
-   但「为什么固件在 AC 下不再动态调节、为什么 AC 政策值只在开机写一次」属于闭源固件内部，无法确认。
-2. `constraint_0_max_power_uw` 一直是 45 W，但 MSR 域存着 85 W 且能正常生效
-   （MMIO 域也能写入 85 W），这个字段的来源（RAPL power info 的 max power）一直没搞清。
-3. 观察到的所有情况下，手动写 85 W 后在 AC 上一律保持（19:03→19:38、20:48→20:51 等），
+1. **Linux 侧缺哪一步**：AC 事件 `0x88` 已经送进 DTT，内核只暴露 ODVP / thermal uevent；
+   Windows 的 DTT 服务会如何设置 `ODVP` / 策略条件、Linux 是否有等价接口，尚未确认。
+2. **thermald 与 DTT 策略**：本机 `data_vault` 解出 PL1 65–70 W、PL2 12–115 W；
+   24 个条件集全部未匹配，`condition 76` 不支持，`Oem22=3` 与当前 `ODVP22=4` 不一致。
+   若向上游报告，需要附完整 debug 日志和本机型号/BIOS 信息。
+3. **85/115 W 是否是正确的修复目标**：DTT 策略的 PL1 范围与 Windows 持续约 59 W 更接近
+   65 W，而 `powerguard` 写 85 W；需要同负载、同条件对比，不能只凭“能恢复性能”判断。
+4. **BIOS R5CN55WW 尚未真正刷入**：Vantage 提示更新后，DMI 仍为 `R5CN53WW` / EC `1.53`；
+   真正刷入后需要重测 AC 插入行为。
+5. `constraint_0_max_power_uw` 一直是 45 W，但 MSR 域存着 85 W 且能正常生效
+   （MMIO 域也能写入 85 W），这个字段的来源（RAPL power info 的 max power）未确认。
+6. 观察到的所有情况下，手动写 85 W 后在 AC 上一律保持（19:03→19:38、20:48→20:51 等），
    没有被 EC 改回；其他机型有过 EC 改回的实例，本机目前没有。
-4. 是否应向上游报告：固件在 AC 下不更新 MMIO 上限、只保留电池动态值；Linux 只读 MSR 域发现不了。
 
 ---
 
@@ -342,11 +408,11 @@ power-monitor report --hours 24      # 汇总（各子命令用同一套默认�
 
 | 项目 | 结论 |
 |---|---|
-| 根因 | AC 供电时 EC/DTT 不再更新 MMIO RAPL 上限，把它冻结在电池动态调节的最后一个值（12–26 W），没有应用 AC 档 85/115 W |
-| 为什么两个域不一致 | `intel-rapl` 是 MSR 接口（BIOS/OS 政策值 85 W），`intel-rapl-mmio` 是 DTT 设备的 MMIO 接口（固件动态管理，实际生效）；两套独立寄存器、两个写入者 |
+| 根因 | Linux 默认没有 DTT 策略代理时，AC 插入后 EC/DTT 不更新 MMIO RAPL 上限，把它冻结在电池动态值（12–26 W）；同一 BIOS 的 Windows 正常，差异指向 OS 侧 DTT 策略链，具体环节待确认 |
+| 为什么两个域不一致 | `intel-rapl` 是 MSR 接口（BIOS/powercap 上限 85/115 W），`intel-rapl-mmio` 是 DTT 设备的 MMIO 接口（固件动态管理，实际生效）；两套独立寄存器、两个写入者 |
 | 为什么是概率性 | 插电瞬间 MMIO 停在哪个值（12–26 W），取决于拔电后待了多久、有没有负载；快速拔插可能还没掉下去 |
 | 睡眠的角色 | 不是根因，只是让机器在电池态待久、MMIO 落到低位；AC 上睡眠不影响 85 W |
 | 直接证据 | AC 段内 MMIO 恒定、电池段内随负载变化；AC 下切档位 MMIO 不变；写 MMIO=85 W 后全核 0.9–1.85→2.9–3.4 GHz |
-| 修复 | 插电/resume 后把 MSR 域的政策值写入 MMIO 域（powerguard）；重启只能临时恢复 |
-| 持久性 | 当前修复脚本为系统服务；EC 侧真正修复需要 Lenovo 固件/内核更新 |
-| 未解 | 固件为什么在 AC 下冻结、`max_power_uw` 45 W 的来源 |
+| 修复 | 插电/resume 后把 MSR 域的当前值写入 MMIO 域（powerguard）；thermald 2.5.13 会改写，但走回退策略，不采用 |
+| 持久性 | `powerguard` 目前为系统服务；Linux 侧根因、Windows DTT 服务的具体动作和最终修复仍待确认 |
+| 未解 | Windows DTT 服务如何设置 ODVP/策略条件；thermald 的 condition 76 与 Oem22；85/115 W 与 65–70 W 的目标差异；`max_power_uw` 45 W 的来源；R5CN55WW 未实测 |
