@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Remove a manual install of powerguard.  Run with sudo.
+# Arch package users: use "sudo pacman -R powerguard" instead.
+set -euo pipefail
+
+if [ "${EUID}" -ne 0 ]; then
+    echo "uninstall.sh: needs root, run: sudo $0" >&2
+    exit 1
+fi
+
+systemctl disable --now powerguard.service 2>/dev/null || true
+rm -f /usr/lib/systemd/system/powerguard.service /usr/bin/powerguard
+systemctl daemon-reload
+echo "powerguard removed."

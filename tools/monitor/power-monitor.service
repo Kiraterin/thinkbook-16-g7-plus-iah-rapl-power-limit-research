@@ -1,0 +1,23 @@
+[Unit]
+Description=power-monitor - evidence collector for power/performance anomalies
+After=multi-user.target
+ConditionPathExists=/sys/class/power_supply/ACAD
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/power-monitor --interval 2
+Restart=always
+RestartSec=5
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=yes
+LogsDirectory=power-monitor
+LogsDirectoryMode=0750
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

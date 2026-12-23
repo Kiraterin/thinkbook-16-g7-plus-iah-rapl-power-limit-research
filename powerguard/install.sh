@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Manual install of powerguard (for non-Arch systems).  Run with sudo.
+# Arch users: use the PKGBUILD (cd powerguard && makepkg -si) instead.
+set -euo pipefail
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [ "${EUID}" -ne 0 ]; then
+    echo "install.sh: needs root, run: sudo $0" >&2
+    exit 1
+fi
+
+if [ ! -e /sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw ]; then
+    echo "install.sh: no MMIO RAPL domain on this machine." >&2
+    exit 1
+fi
+
+install -Dm755 "$DIR/powerguard.py" /usr/bin/powerguard
+install -Dm644 "$DIR/powerguard.service" /usr/lib/systemd/system/powerguard.service
+
+systemctl daemon-reload
+systemctl enable powerguard.service
+systemctl restart powerguard.service  # restart so a re-run loads the new code
+sleep 2
+
+systemctl --no-pager --full status powerguard.service | sed -n '1,12p'
+echo
+/usr/bin/powerguard --check || true
+echo
+echo "watch it:  journalctl -t powerguard -f"

@@ -1,0 +1,20 @@
+[Unit]
+Description=powerguard - keep the Intel MMIO RAPL package power limit at the AC policy value
+After=multi-user.target tlp.service
+ConditionPathExists=/sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/powerguard
+Restart=always
+RestartSec=2
+# Modest priority: we only touch a single sysfs value once in a while.
+Nice=5
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectHome=read-only
+ProtectSystem=full
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

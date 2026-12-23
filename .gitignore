@@ -1,0 +1,34 @@
+/AGENTS.md
+/explainer/
+
+# Local build / test artifacts
+/dux-qt-runtime-build/
+/.mon-live/
+/.mon-test/
+/.ffprofile*/
+build/
+src/
+pkg/
+*.pkg.tar.*
+*.log
+__pycache__/
+*.py[cod]
+
+# Large / binary files (images, archives, packages)
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.bmp
+*.ico
+*.pdf
+*.zip
+*.tar
+*.tar.*
+*.zst
+*.7z
+*.iso
+*.o
+*.so
+*.so.*
