@@ -1,21 +1,24 @@
 # Maintainer: Kiraterin <cheethjex@outlook.com>
-# Local/Arch package.  The project URL can be filled in once published.
-pkgname=powerguard
+# AUR already has an unrelated package named "powerguard" (power button dialog);
+# keep this package's name distinct.
+pkgname=thinkbook-rapl-powerguard
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Keep the Intel MMIO RAPL package power limit at the AC policy value"
 arch=('any')
+url="https://github.com/Kiraterin/thinkbook-16-g7-plus-iah-rapl-power-limit-research"
 license=('MIT')
 depends=('python')
 optdepends=('tlp: switches the platform profile on AC/battery automatically')
-source=("powerguard.py" "powerguard.service")
-sha256sums=('a7c5a9867b87f8ccf1630c05cacb5a1d3cf9332f2b27fb77d04cb923e7e47ca2' '4d700b0fba5c4f1aa932adde79a4a91f621f195022efdfc09ee52f31c0e7ef61')
+source=("powerguard.py" "thinkbook-rapl-powerguard.service")
+sha256sums=('a7c5a9867b87f8ccf1630c05cacb5a1d3cf9332f2b27fb77d04cb923e7e47ca2' '0586304b11625039b46b5b43d9e0a5643e4dc6522fd55ce9c5b1b5575da10d6b')
 
 package() {
   install -Dm755 "$srcdir/powerguard.py" "$pkgdir/usr/bin/powerguard"
-  install -Dm644 "$srcdir/powerguard.service" "$pkgdir/usr/lib/systemd/system/powerguard.service"
+  install -Dm644 "$srcdir/thinkbook-rapl-powerguard.service" \
+    "$pkgdir/usr/lib/systemd/system/thinkbook-rapl-powerguard.service"
 }
 
 post_install() {
-  echo ">>> Enable the service:  systemctl enable --now powerguard.service"
+  echo ">>> Enable the service:  systemctl enable --now thinkbook-rapl-powerguard.service"
 }

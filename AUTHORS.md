@@ -23,5 +23,5 @@
   `powerguard/`（修复守护、systemd 单元、安装脚本、PKGBUILD）。
 - 文档：`docs/report.md`、`docs/diagnose-process.md`、`README.md`、`tools/monitor/README.md`、
   `powerguard/README.md`。
-- 打包：构建并安装 `powerguard 1.0.0-1` 的 pacman 包。
+- 打包：构建并安装 `thinkbook-rapl-powerguard` 的 pacman 包。
 - git：初始化仓库、整理目录、`.gitignore`、签名提交。

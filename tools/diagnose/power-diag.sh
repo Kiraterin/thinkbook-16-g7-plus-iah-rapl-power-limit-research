@@ -130,7 +130,7 @@ if [ "$SHORT" -eq 0 ]; then
     journalctl -b -t tlp --no-pager 2>/dev/null | tail -30
 
     hdr "powerguard messages in this boot"
-    journalctl -b -t powerguard --no-pager 2>/dev/null | tail -40
+    journalctl -b -u thinkbook-rapl-powerguard.service --no-pager 2>/dev/null | tail -40
 
     hdr "tlp-stat -s"
     tlp-stat -s 2>&1 | tail -20

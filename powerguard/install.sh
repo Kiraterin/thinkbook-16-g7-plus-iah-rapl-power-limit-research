@@ -16,15 +16,15 @@ if [ ! -e /sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw ]; t
 fi
 
 install -Dm755 "$DIR/powerguard.py" /usr/bin/powerguard
-install -Dm644 "$DIR/powerguard.service" /usr/lib/systemd/system/powerguard.service
+install -Dm644 "$DIR/thinkbook-rapl-powerguard.service" /usr/lib/systemd/system/thinkbook-rapl-powerguard.service
 
 systemctl daemon-reload
-systemctl enable powerguard.service
-systemctl restart powerguard.service  # restart so a re-run loads the new code
+systemctl enable thinkbook-rapl-powerguard.service
+systemctl restart thinkbook-rapl-powerguard.service  # restart so a re-run loads the new code
 sleep 2
 
-systemctl --no-pager --full status powerguard.service | sed -n '1,12p'
+systemctl --no-pager --full status thinkbook-rapl-powerguard.service | sed -n '1,12p'
 echo
 /usr/bin/powerguard --check || true
 echo
-echo "watch it:  journalctl -t powerguard -f"
+echo "watch it:  journalctl -u thinkbook-rapl-powerguard.service -f"

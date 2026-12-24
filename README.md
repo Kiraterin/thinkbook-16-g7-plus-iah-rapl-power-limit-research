@@ -33,14 +33,17 @@ sudo sh -c 'echo 85000000  > /sys/class/powercap/intel-rapl-mmio:0/constraint_0_
 sudo sh -c 'echo 115000000 > /sys/class/powercap/intel-rapl-mmio:0/constraint_1_power_limit_uw'
 ```
 
-**安装修复守护**（Arch，pacman 包）：
+**安装修复守护**（Arch，pacman 包 `thinkbook-rapl-powerguard`）：
 
 ```sh
 cd powerguard && makepkg -si
-sudo systemctl enable --now powerguard.service
+sudo systemctl enable --now thinkbook-rapl-powerguard.service
 ```
 
 其它发行版/手动安装：`sudo bash powerguard/install.sh`（详见 `powerguard/README.md`）。
+
+AUR 上也有一个名为 `powerguard` 的包，但那是无关的电源键确认对话框；本项目的包名是
+`thinkbook-rapl-powerguard`，服务名是 `thinkbook-rapl-powerguard.service`。
 
 **后台取证**（普通用户即可，无需 root）：
 

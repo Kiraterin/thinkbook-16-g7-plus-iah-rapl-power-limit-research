@@ -249,8 +249,8 @@ sudo sh -c 'echo 115000000 > /sys/class/powercap/intel-rapl-mmio:0/constraint_1_
 
 ```sh
 cd powerguard && makepkg -si
-sudo systemctl enable --now powerguard.service
-journalctl -t powerguard -f
+sudo systemctl enable --now thinkbook-rapl-powerguard.service
+journalctl -u thinkbook-rapl-powerguard.service -f
 ```
 
 （非 Arch：`sudo bash powerguard/install.sh`。）

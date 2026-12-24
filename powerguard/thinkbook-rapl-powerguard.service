@@ -1,5 +1,5 @@
 [Unit]
-Description=powerguard - keep the Intel MMIO RAPL package power limit at the AC policy value
+Description=thinkbook-rapl-powerguard - keep the Intel MMIO RAPL package power limit at the AC policy value
 After=multi-user.target tlp.service
 ConditionPathExists=/sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw
 

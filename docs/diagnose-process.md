@@ -339,7 +339,7 @@ POWERGUARD_ROOT=$FAKE python3 powerguard.py --check   # behind=False，退出码
 
 - `tools/monitor/power-monitor.py`、`tools/monitor/install-user.sh`、`tools/monitor/install.sh`
 - `tools/diagnose/power-diag.sh`、`tools/diagnose/power-probe.py`、`tools/diagnose/unstick.sh`
-- `powerguard/powerguard.py`、`powerguard/powerguard.service`、install/uninstall
+- `powerguard/powerguard.py`、`powerguard/thinkbook-rapl-powerguard.service`、install/uninstall
 - `README.md`
 
 ---
