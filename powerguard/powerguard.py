@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# powerguard - keep the *hardware* package power limit at the AC policy value.
+# tbrapl-powerguard - keep the *hardware* package power limit at the AC policy value.
 #
 # What actually goes wrong (ThinkBook 16 G7+ IAH, 21TL, Ultra 9 285H)
 # -------------------------------------------------------------------
@@ -199,7 +199,7 @@ def main(argv=None):
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--interval", type=float, default=POLL_SECONDS)
     ap.add_argument("--log-file", default=None)
-    ap.add_argument("--version", action="version", version="powerguard " + __version__)
+    ap.add_argument("--version", action="version", version="tbrapl-powerguard " + __version__)
     args = ap.parse_args(argv)
 
     handlers = [logging.StreamHandler(sys.stderr)]

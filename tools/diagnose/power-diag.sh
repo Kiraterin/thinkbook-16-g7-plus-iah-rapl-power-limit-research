@@ -129,7 +129,7 @@ if [ "$SHORT" -eq 0 ]; then
     hdr "TLP messages in this boot"
     journalctl -b -t tlp --no-pager 2>/dev/null | tail -30
 
-    hdr "powerguard messages in this boot"
+    hdr "tbrapl-powerguard messages in this boot"
     journalctl -b -u thinkbook-rapl-powerguard.service --no-pager 2>/dev/null | tail -40
 
     hdr "tlp-stat -s"

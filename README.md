@@ -43,7 +43,8 @@ sudo systemctl enable --now thinkbook-rapl-powerguard.service
 其它发行版/手动安装：`sudo bash powerguard/install.sh`（详见 `powerguard/README.md`）。
 
 AUR 上也有一个名为 `powerguard` 的包，但那是无关的电源键确认对话框；本项目的包名是
-`thinkbook-rapl-powerguard`，服务名是 `thinkbook-rapl-powerguard.service`。
+`thinkbook-rapl-powerguard`，服务名是 `thinkbook-rapl-powerguard.service`，可执行文件是
+`tbrapl-powerguard`。
 
 **后台取证**（普通用户即可，无需 root）：
 

@@ -5,7 +5,7 @@ ConditionPathExists=/sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_lim
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/powerguard
+ExecStart=/usr/bin/tbrapl-powerguard
 Restart=always
 RestartSec=2
 # Modest priority: we only touch a single sysfs value once in a while.

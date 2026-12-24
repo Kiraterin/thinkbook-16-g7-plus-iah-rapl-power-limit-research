@@ -9,6 +9,6 @@ if [ "${EUID}" -ne 0 ]; then
 fi
 
 systemctl disable --now thinkbook-rapl-powerguard.service 2>/dev/null || true
-rm -f /usr/lib/systemd/system/thinkbook-rapl-powerguard.service /usr/bin/powerguard
+rm -f /usr/lib/systemd/system/thinkbook-rapl-powerguard.service /usr/bin/tbrapl-powerguard
 systemctl daemon-reload
-echo "powerguard removed."
+echo "tbrapl-powerguard removed."

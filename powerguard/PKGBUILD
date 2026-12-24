@@ -3,7 +3,7 @@
 # keep this package's name distinct.
 pkgname=thinkbook-rapl-powerguard
 pkgver=1.0.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Keep the Intel MMIO RAPL package power limit at the AC policy value"
 arch=('any')
 url="https://github.com/Kiraterin/thinkbook-16-g7-plus-iah-rapl-power-limit-research"
@@ -11,10 +11,10 @@ license=('MIT')
 depends=('python')
 optdepends=('tlp: switches the platform profile on AC/battery automatically')
 source=("powerguard.py" "thinkbook-rapl-powerguard.service")
-sha256sums=('a7c5a9867b87f8ccf1630c05cacb5a1d3cf9332f2b27fb77d04cb923e7e47ca2' '0586304b11625039b46b5b43d9e0a5643e4dc6522fd55ce9c5b1b5575da10d6b')
+sha256sums=('b921d4f72488792706ba3d2173331bf7dc30739d9f55f15929f592cde768e75a' 'df2fa4fd7403c2c8e6d9d844c0edc2fe84023c3b118cffe81931a66f5b5b18e3')
 
 package() {
-  install -Dm755 "$srcdir/powerguard.py" "$pkgdir/usr/bin/powerguard"
+  install -Dm755 "$srcdir/powerguard.py" "$pkgdir/usr/bin/tbrapl-powerguard"
   install -Dm644 "$srcdir/thinkbook-rapl-powerguard.service" \
     "$pkgdir/usr/lib/systemd/system/thinkbook-rapl-powerguard.service"
 }

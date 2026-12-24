@@ -23,7 +23,9 @@ cd powerguard && makepkg -si
 sudo systemctl enable --now thinkbook-rapl-powerguard.service
 ```
 
-其它发行版（手动安装到 `/usr/bin/powerguard` 与
+安装后的命令是 `tbrapl-powerguard`。
+
+其它发行版（手动安装到 `/usr/bin/tbrapl-powerguard` 与
 `/usr/lib/systemd/system/thinkbook-rapl-powerguard.service`）：
 
 ```sh
@@ -35,8 +37,8 @@ sudo bash install.sh
 ## 手动检查
 
 ```sh
-powerguard --check    # 打印当前两个域的值与是否落后
-powerguard --once     # 立即执行一次检查/修复
+tbrapl-powerguard --check    # 打印当前两个域的值与是否落后
+tbrapl-powerguard --once     # 立即执行一次检查/修复
 ```
 
 ## 注意
@@ -45,6 +47,4 @@ powerguard --once     # 立即执行一次检查/修复
 - 只在 AC 时动作，避免覆盖 EC 在电池下的正常动态调节；
 - 目标值取自 MSR 域，跨机型不需要硬编码数字（但仅对存在这两个 RAPL 域的平台有意义）；
 - AUR 上的 `powerguard` 是无关的电源键确认对话框；本项目包名是 `thinkbook-rapl-powerguard`，
-  服务名是 `thinkbook-rapl-powerguard.service`。两者命令行同名，若同时安装请注意
-  `/usr/local/bin/powerguard` 会优先于 `/usr/bin/powerguard`；本守护的 systemd 服务使用绝对路径，
-  不受此影响。
+  服务名是 `thinkbook-rapl-powerguard.service`，可执行文件是 `tbrapl-powerguard`，命令名不再冲突。

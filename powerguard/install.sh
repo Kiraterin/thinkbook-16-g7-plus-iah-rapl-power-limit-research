@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Manual install of powerguard (for non-Arch systems).  Run with sudo.
+# Manual install of tbrapl-powerguard (for non-Arch systems).  Run with sudo.
 # Arch users: use the PKGBUILD (cd powerguard && makepkg -si) instead.
 set -euo pipefail
 
@@ -15,7 +15,7 @@ if [ ! -e /sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw ]; t
     exit 1
 fi
 
-install -Dm755 "$DIR/powerguard.py" /usr/bin/powerguard
+install -Dm755 "$DIR/powerguard.py" /usr/bin/tbrapl-powerguard
 install -Dm644 "$DIR/thinkbook-rapl-powerguard.service" /usr/lib/systemd/system/thinkbook-rapl-powerguard.service
 
 systemctl daemon-reload
@@ -25,6 +25,6 @@ sleep 2
 
 systemctl --no-pager --full status thinkbook-rapl-powerguard.service | sed -n '1,12p'
 echo
-/usr/bin/powerguard --check || true
+/usr/bin/tbrapl-powerguard --check || true
 echo
 echo "watch it:  journalctl -u thinkbook-rapl-powerguard.service -f"
